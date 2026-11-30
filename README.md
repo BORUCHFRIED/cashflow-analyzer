@@ -200,6 +200,6 @@ npm run db:seed
 
 ### Updating an existing installation
 
-The database needs three new columns on transactions and one on rules. They are added with defaults, so existing data is untouched. The build step (`npm run build`) runs `prisma db push` first, so a deploy updates the database by itself. If the push fails, the build fails and the previous version stays live.
+The database needs three new columns on transactions and one on rules. They are added with defaults, so existing data is untouched. The build step (`npm run build`) first runs `prisma/add-source-entity-columns.sql`, which only adds the new columns and can run any number of times. It does not use `prisma db push`, because the live database holds tables that are not in this schema and a push would try to drop them.
 
 This repository is public: never commit real payee names, customer names, amounts or statements, including in tests and examples.
