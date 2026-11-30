@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { ENTITIES } from '@/types';
 
 export async function GET() {
   try {
@@ -13,10 +14,11 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { keyword, minAmount, maxAmount, category } = await req.json();
+    const { keyword, minAmount, maxAmount, category, entity } = await req.json();
+    const cleanEntity = (ENTITIES as readonly string[]).includes(entity) ? entity : '';
 
-    if (!category) {
-      return NextResponse.json({ error: 'Category is required' }, { status: 400 });
+    if (!category && !cleanEntity) {
+      return NextResponse.json({ error: 'Choose a category or an entity' }, { status: 400 });
     }
     if (!keyword?.trim() && minAmount == null && maxAmount == null) {
       return NextResponse.json({ error: 'At least a keyword or amount range is required' }, { status: 400 });
@@ -27,7 +29,8 @@ export async function POST(req: NextRequest) {
         keyword: keyword?.trim().toLowerCase() ?? '',
         minAmount: minAmount != null ? Number(minAmount) : null,
         maxAmount: maxAmount != null ? Number(maxAmount) : null,
-        category,
+        category: category ?? '',
+        entity: cleanEntity,
       },
     });
 

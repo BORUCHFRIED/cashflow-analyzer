@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Account, Transaction } from '@/types';
-import { computeMetrics, exportToCSV } from '@/lib/utils';
+import { Account, Transaction, ENTITY_LABELS } from '@/types';
+import { computeMetrics, exportToCSV, formatCurrency, businessOnly } from '@/lib/utils';
 import MetricsCards from './MetricsCards';
 import TransactionTable from './TransactionTable';
 import CategoryChart from './CategoryChart';
@@ -74,6 +74,21 @@ export default function AccountView({ currency, month }: Props) {
     } catch { /* silent */ }
   }
 
+  async function handleBulkUpdate(ids: string[], data: Partial<Transaction>) {
+    try {
+      const res = await fetch('/api/transactions/bulk', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, ...data }),
+      });
+      if (!res.ok) return;
+      setAccount(prev => prev ? {
+        ...prev,
+        transactions: prev.transactions.map(t => ids.includes(t.id) ? { ...t, ...data } : t),
+      } : prev);
+    } catch { /* silent */ }
+  }
+
   async function handleDelete(id: string) {
     if (!confirm('Delete this transaction?')) return;
     const removed = account?.transactions.find(t => t.id === id);
@@ -120,6 +135,10 @@ export default function AccountView({ currency, month }: Props) {
             description: t.description,
             amount: t.amount,
             category: t.category,
+            notes: t.notes,
+            source: t.source,
+            entity: t.entity,
+            plMonth: t.plMonth,
           })),
         }),
       });
@@ -229,6 +248,16 @@ export default function AccountView({ currency, month }: Props) {
 
   const transactions = account?.transactions ?? [];
   const metrics = computeMetrics(transactions);
+  // Lines left out of the figures above, so nothing disappears silently.
+  const excluded = (['transfer', 'amf', 'personal'] as const).map(entity => {
+    const list = transactions.filter(t => t.entity === entity);
+    return {
+      entity,
+      count: list.length,
+      moneyIn: list.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0),
+      moneyOut: list.filter(t => t.amount < 0).reduce((s, t) => s - t.amount, 0),
+    };
+  }).filter(e => e.count > 0);
 
   return (
     <div className="flex flex-col gap-5">
@@ -270,8 +299,18 @@ export default function AccountView({ currency, month }: Props) {
 
       <div ref={exportRef} className="flex flex-col gap-5">
         <MetricsCards metrics={metrics} currency={currency} />
+        {excluded.length > 0 && (
+          <div className="card px-5 py-3 text-xs text-gray-600 flex flex-wrap gap-x-6 gap-y-1">
+            <span className="font-medium text-gray-700">Not counted above:</span>
+            {excluded.map(e => (
+              <span key={e.entity}>
+                {ENTITY_LABELS[e.entity]} ({e.count}): in {formatCurrency(e.moneyIn, currency)}, out {formatCurrency(e.moneyOut, currency)}
+              </span>
+            ))}
+          </div>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <CategoryChart transactions={transactions} currency={currency} />
+          <CategoryChart transactions={businessOnly(transactions)} currency={currency} />
           <AIAnalysisPanel currency={currency} month={month} />
         </div>
         <AIContextPanel />
@@ -296,6 +335,7 @@ export default function AccountView({ currency, month }: Props) {
           onUpdate={handleUpdate}
           onDelete={handleDelete}
           onDeleteMany={handleDeleteMany}
+          onBulkUpdate={handleBulkUpdate}
           onClassify={handleClassify}
           classifying={classifying}
         />

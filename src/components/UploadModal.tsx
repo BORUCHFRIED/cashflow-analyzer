@@ -1,6 +1,7 @@
 'use client';
 import { useState, useRef } from 'react';
-import { parseCSV } from '@/lib/utils';
+import { importStatement } from '@/lib/importer';
+import { Currency, ENTITIES, ENTITY_LABELS, SOURCES } from '@/types';
 
 interface ParsedRow {
   date: string;
@@ -25,6 +26,13 @@ export default function UploadModal({ currency, month, onClose, onSuccess }: Pro
   const [parseError, setParseError] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const sourceOptions = SOURCES[currency as Currency] ?? [];
+  const [source, setSource] = useState('');
+  const [entity, setEntity] = useState('business');
+  const [plMonth, setPlMonth] = useState('');
+  const [mapping, setMapping] = useState('');
+  const [skippedLines, setSkippedLines] = useState(0);
+  const [doneMessage, setDoneMessage] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   function applyMode(rows: ParsedRow[], mode: AmountMode): ParsedRow[] {
@@ -43,12 +51,14 @@ export default function UploadModal({ currency, month, onClose, onSuccess }: Pro
   function parseText(text: string) {
     setParseError('');
     try {
-      const rows = parseCSV(text);
-      if (rows.length === 0) {
-        setParseError('No valid rows detected. Format: date, description, amount');
+      const result = importStatement(text);
+      setMapping(result.mapping);
+      setSkippedLines(result.skipped);
+      if (result.rows.length === 0) {
+        setParseError('No valid rows found. The data needs a date column and an amount (or in / out) column.');
         return;
       }
-      setRawPreview(rows);
+      setRawPreview(result.rows);
     } catch {
       setParseError('Error parsing data');
     }
@@ -74,14 +84,21 @@ export default function UploadModal({ currency, month, onClose, onSuccess }: Pro
       const res = await fetch('/api/transactions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currency, transactions: preview, month }),
+        body: JSON.stringify({ currency, transactions: preview, month, source, entity, plMonth, skipDuplicates: true }),
       });
       if (!res.ok) {
         const data = await res.json();
         setError(data.error ?? 'Error saving transactions');
         return;
       }
+      const saved = await res.json() as { count: number; duplicates: number };
       onSuccess();
+      if (saved.duplicates > 0) {
+        // Stay open so the user sees that some lines were already stored.
+        setRawPreview([]);
+        setDoneMessage(`Saved ${saved.count} new transactions. Skipped ${saved.duplicates} that were already stored.`);
+        return;
+      }
       onClose();
     } catch {
       setError('Connection error');
@@ -125,18 +142,46 @@ export default function UploadModal({ currency, month, onClose, onSuccess }: Pro
             ))}
           </div>
 
+          {/* Where these lines come from */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              <span className="font-medium">Source</span>
+              <select value={source} onChange={e => setSource(e.target.value)}
+                className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300">
+                <option value="">Not set</option>
+                {sourceOptions.map(o => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              <span className="font-medium">Belongs to</span>
+              <select value={entity} onChange={e => setEntity(e.target.value)}
+                className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300">
+                {ENTITIES.map(o => <option key={o} value={o}>{ENTITY_LABELS[o]}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              <span className="font-medium">Applies to month (optional)</span>
+              <input type="month" value={plMonth} onChange={e => setPlMonth(e.target.value)}
+                className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+            </label>
+          </div>
+          <p className="text-xs text-gray-500 -mt-2">
+            Set the source so transfers between accounts can be found. Use &quot;Applies to month&quot; only when the
+            whole upload was paid late for an earlier month, such as last month&apos;s payroll.
+          </p>
+
           {/* Format hint */}
           <div className="bg-blue-50 rounded-lg p-3 text-xs text-blue-700">
-            <strong>Format:</strong> date, description, amount — comma separated<br />
-            <span className="font-mono text-blue-500">01/03/2026, Rent, 2100</span><br />
-            <span className="font-mono text-blue-500">05/03/2026, Client payment, 8500</span>
+            <strong>Paste a statement table or upload a CSV.</strong> The columns are found by their headers
+            (date, description, amount, or separate in / out columns; English or Hebrew).<br />
+            With no header row, use: <span className="font-mono text-blue-500">01/03/2026, Rent, -2100</span>
           </div>
 
           {tab === 'paste' ? (
             <div className="flex flex-col gap-2">
               <textarea
                 value={pasteText}
-                onChange={e => { setPasteText(e.target.value); setRawPreview([]); }}
+                onChange={e => { setPasteText(e.target.value); setRawPreview([]); setDoneMessage(''); }}
                 placeholder="Paste bank data here..."
                 className="border border-gray-300 rounded-xl p-3 text-sm font-mono h-40 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-300"
                 dir="ltr"
@@ -154,7 +199,7 @@ export default function UploadModal({ currency, month, onClose, onSuccess }: Pro
               <input
                 ref={fileRef}
                 type="file"
-                accept=".csv,.txt"
+                accept=".csv,.tsv,.txt"
                 onChange={handleFileRead}
                 className="block w-full text-sm text-gray-600 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-medium hover:file:bg-indigo-100 cursor-pointer"
               />
@@ -163,6 +208,17 @@ export default function UploadModal({ currency, month, onClose, onSuccess }: Pro
 
           {parseError && (
             <div className="bg-rose-50 text-rose-600 text-sm rounded-lg p-3">{parseError}</div>
+          )}
+
+          {rawPreview.length > 0 && mapping && (
+            <div className="bg-gray-50 text-gray-600 text-xs rounded-lg p-3">
+              {mapping}
+              {skippedLines > 0 && <> · {skippedLines} lines skipped (headers, totals or unreadable rows)</>}
+            </div>
+          )}
+
+          {doneMessage && (
+            <div className="bg-emerald-50 text-emerald-700 text-sm rounded-lg p-3">{doneMessage}</div>
           )}
 
           {/* Amount mode selector — shown once we have parsed rows */}
@@ -232,7 +288,7 @@ export default function UploadModal({ currency, month, onClose, onSuccess }: Pro
 
           <div className="flex gap-3 justify-end pt-2">
             <button onClick={onClose} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800">
-              Cancel
+              {doneMessage ? 'Close' : 'Cancel'}
             </button>
             <button
               onClick={handleSubmit}

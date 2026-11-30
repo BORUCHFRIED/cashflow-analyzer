@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { matchRule, ruleChanges } from '@/lib/rules';
 
 export async function POST(req: NextRequest) {
   try {
@@ -7,7 +8,10 @@ export async function POST(req: NextRequest) {
 
     const [rules, transactions] = await Promise.all([
       prisma.categoryRule.findMany({ orderBy: { createdAt: 'asc' } }),
-      prisma.transaction.findMany({ where: { accountId, month, category: '' } }),
+      // Lines still missing a category, or still on the default entity.
+      prisma.transaction.findMany({
+        where: { accountId, month, OR: [{ category: '' }, { entity: 'business' }] },
+      }),
     ]);
 
     if (!rules.length || !transactions.length) {
@@ -15,31 +19,18 @@ export async function POST(req: NextRequest) {
     }
 
     let matched = 0;
-    const updates: Promise<unknown>[] = [];
+    const updates = [];
 
     for (const tx of transactions) {
-      const desc = tx.description.toLowerCase();
-      const absAmount = Math.abs(tx.amount);
-
-      const matchedRule = rules.find(r => {
-        const keywordOk = !r.keyword || desc.includes(r.keyword);
-        const minOk = r.minAmount == null || absAmount >= r.minAmount;
-        const maxOk = r.maxAmount == null || absAmount <= r.maxAmount;
-        return keywordOk && minOk && maxOk;
-      });
-
-      if (matchedRule) {
-        updates.push(
-          prisma.transaction.update({
-            where: { id: tx.id },
-            data: { category: matchedRule.category },
-          })
-        );
-        matched++;
-      }
+      const rule = matchRule(rules, tx);
+      if (!rule) continue;
+      const data = ruleChanges(rule, tx);
+      if (!Object.keys(data).length) continue;
+      updates.push(prisma.transaction.update({ where: { id: tx.id }, data }));
+      matched++;
     }
 
-    await Promise.all(updates);
+    if (updates.length) await prisma.$transaction(updates);
     return NextResponse.json({ matched });
   } catch (err) {
     console.error(err);

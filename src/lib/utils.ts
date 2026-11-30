@@ -1,6 +1,18 @@
 import { Transaction, Metrics, CURRENCY_SYMBOLS, Currency } from '@/types';
 
-export function computeMetrics(transactions: Transaction[]): Metrics {
+// Only business lines count. Transfers between own accounts, AMF and personal
+// lines are left out, so the same money is never counted twice.
+export function businessOnly<T extends { entity?: string }>(transactions: T[]): T[] {
+  return transactions.filter(t => !t.entity || t.entity === 'business');
+}
+
+// The month a line belongs to for profit: its "applies to" month if set, else the payment month.
+export function effectiveMonth(t: { month: string; plMonth?: string }): string {
+  return t.plMonth || t.month;
+}
+
+export function computeMetrics(all: Transaction[]): Metrics {
+  const transactions = businessOnly(all);
   const totalIncome = transactions
     .filter(t => t.amount > 0)
     .reduce((sum, t) => sum + t.amount, 0);
@@ -105,9 +117,9 @@ export function nextMonth(month: string): string {
 
 export function exportToCSV(transactions: Transaction[], currency: string, month: string): void {
   const symbol = CURRENCY_SYMBOLS[currency as Currency] ?? currency;
-  const header = 'Date,Description,Amount,Category\n';
+  const header = 'Date,Description,Amount,Category,Belongs to,Source,Applies to month\n';
   const rows = transactions.map(t =>
-    `${formatDate(t.date)},"${t.description}",${t.amount > 0 ? '' : '-'}${symbol}${Math.abs(t.amount).toFixed(2)},${t.category}`
+    `${formatDate(t.date)},"${t.description.replace(/"/g, '""')}",${t.amount > 0 ? '' : '-'}${symbol}${Math.abs(t.amount).toFixed(2)},${t.category},${t.entity || 'business'},${t.source ?? ''},${t.plMonth ?? ''}`
   ).join('\n');
   const csv = header + rows;
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
