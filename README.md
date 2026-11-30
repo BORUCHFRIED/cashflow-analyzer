@@ -200,10 +200,6 @@ npm run db:seed
 
 ### Updating an existing installation
 
-The database needs three new columns on transactions and one on rules. They are added with defaults, so existing data is untouched. Run this once, before deploying the new code:
-
-```bash
-npm run db:push
-```
+The database needs three new columns on transactions and one on rules. They are added with defaults, so existing data is untouched. The build step (`npm run build`) runs `prisma db push` first, so a deploy updates the database by itself. If the push fails, the build fails and the previous version stays live.
 
 This repository is public: never commit real payee names, customer names, amounts or statements, including in tests and examples.
