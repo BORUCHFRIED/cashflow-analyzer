@@ -25,8 +25,17 @@ model Transaction {
   category    String   @default("")
   notes       String   @default("")
   month       String
+  // Where the line came from (TSB, Mizrahi, Wise, Stripe, Cash ...). "" = not set.
+  source      String   @default("")
+  // business | amf | personal | transfer. Only "business" counts in income, expenses and profit.
+  entity      String   @default("business")
+  // Month the cost or income belongs to (YYYY-MM) when it differs from the payment month. "" = same as month.
+  plMonth     String   @default("")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([month])
+  @@index([plMonth])
 }
 
 model CustomCategory {
@@ -41,6 +50,8 @@ model CategoryRule {
   minAmount Float?
   maxAmount Float?
   category  String
+  // Optional: also set the entity (business | amf | personal | transfer). "" = leave as is.
+  entity    String   @default("")
   createdAt DateTime @default(now())
 }
 

@@ -178,3 +178,28 @@ npm run db:seed
 - **Anthropic SDK** — Claude AI
 - **Recharts** — גרפים
 - **jsPDF + html2canvas** — ייצוא PDF
+
+
+---
+
+## Sources, entities and business profit (added November 2026)
+
+- **Upload** now reads a pasted statement table or a CSV from any bank: it finds the date, description and amount (or in / out) columns by their headers, in English or Hebrew. Choose the **source** (TSB, Mizrahi, Wise, Stripe, Cash ...) when uploading. Lines already stored are skipped, so overlapping statements are safe to upload again.
+- Every line has a **Belongs to** tag: Minki's, AMF Estates, Personal or Transfer. Only Minki's lines count in income, expenses and profit.
+- **Rules** can set the tag as well as the category, and many rules can be pasted at once (`keyword, category, belongs to`).
+- **Applies to month** moves a line into the month it belongs to when it was paid late.
+- The **Business Profit** tab shows profit for the month, where the month's cash went by entity and by source, and suggests transfers between your own accounts for you to confirm.
+
+### How the money model works
+
+- **Account** = one per currency (GBP, ILS, USD). **Source** = the real place a line came from. It is a field on each transaction.
+- **Entity** (`business`, `amf`, `personal`, `transfer`) says who a line belongs to. Lines that are not `business` are shown separately, never silently dropped.
+- **Rules** never overwrite a category that is already set, and never change a line already tagged away from `business`.
+- **Transfers** are only suggested. Nothing is changed until you confirm.
+- The pure logic lives in `src/lib/importer.ts`, `report.ts`, `transfers.ts` and `rules.ts`, and is checked by `npm run test:logic`.
+
+### Updating an existing installation
+
+The database needs three new columns on transactions and one on rules. They are added with defaults, so existing data is untouched. The build step (`npm run build`) first runs `prisma/add-source-entity-columns.sql`, which only adds the new columns and can run any number of times. It does not use `prisma db push`, because the live database holds tables that are not in this schema and a push would try to drop them.
+
+This repository is public: never commit real payee names, customer names, amounts or statements, including in tests and examples.

@@ -12,12 +12,14 @@ function monthLabel(month: string): string {
   return `${names[m - 1]} ${y}`;
 }
 
-type Tx = { amount: number; description: string; category: string; date: Date; month: string };
+type Tx = { amount: number; description: string; category: string; date: Date; month: string; entity: string; source: string };
 
 // Single-pass summarise
 function summarise(txs: Tx[]) {
   let income = 0, expenses = 0;
   for (const t of txs) {
+    // Transfers between own accounts, AMF and personal lines are not business income or cost.
+    if (t.entity && t.entity !== 'business') continue;
     if (t.amount > 0) income += t.amount;
     else expenses += Math.abs(t.amount);
   }
@@ -59,7 +61,7 @@ function currencySection(
 
   const txLines = currentTx.length
     ? currentTx.map(t =>
-        `    ${dateFmt.format(t.date)} | ${t.description} | ${t.amount > 0 ? '+' : ''}${t.amount.toFixed(2)} | ${CATEGORY_LABELS[t.category] || t.category || 'Uncategorized'}`
+        `    ${dateFmt.format(t.date)} | ${t.description} | ${t.amount > 0 ? '+' : ''}${t.amount.toFixed(2)} | ${CATEGORY_LABELS[t.category] || t.category || 'Uncategorized'} | ${t.entity || 'business'}${t.source ? ` | ${t.source}` : ''}`
       ).join('\n')
     : '    (No transactions this month)';
 
@@ -128,6 +130,8 @@ ${viewingNote} — Month: ${monthLabel(month)}
 All available categories: ${allCategoryNames.join(' | ')}
 ${businessInstructions ? `\n══ Persistent Business Instructions ══\n${businessInstructions}\n` : ''}
 You have access to data for all currencies — GBP, ILS, USD — including full transactions and history.
+Each transaction line ends with its entity (business, amf, personal or transfer) and, where known, its source account.
+Only "business" lines are business income or cost. "transfer" lines move money between the owner's own accounts, and "amf" and "personal" lines belong to other activities: never count them in income, expenses or profit, but do mention them when explaining where cash went. The totals above already leave them out.
 
 ${sections}`;
 

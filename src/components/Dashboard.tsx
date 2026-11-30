@@ -3,21 +3,23 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Banknote, PoundSterling, DollarSign, Globe,
-  LogOut, Moon, Sun, Menu, X, TrendingUp,
+  LogOut, Moon, Sun, Menu, X, TrendingUp, PieChart,
 } from 'lucide-react';
 import { CURRENCY_SYMBOLS } from '@/types';
 import { currentMonth, monthLabel } from '@/lib/utils';
 import MonthSelector from './MonthSelector';
 import AccountView from './AccountView';
 import ConsolidatedView from './ConsolidatedView';
+import ProfitView from './ProfitView';
 
-type Tab = 'GBP' | 'ILS' | 'USD' | 'CONSOLIDATED';
+type Tab = 'GBP' | 'ILS' | 'USD' | 'CONSOLIDATED' | 'PROFIT';
 
 const TABS: { key: Tab; label: string; sub: string; Icon: React.ElementType }[] = [
   { key: 'ILS',          label: 'Israeli Shekel',    sub: `₪ ILS`,           Icon: Banknote       },
   { key: 'GBP',          label: 'British Pound',     sub: `£ GBP`,           Icon: PoundSterling  },
   { key: 'USD',          label: 'US Dollar',         sub: `$ USD`,           Icon: DollarSign     },
   { key: 'CONSOLIDATED', label: 'Consolidated View', sub: 'All Currencies',  Icon: Globe          },
+  { key: 'PROFIT',       label: 'Business Profit',   sub: 'Profit, entities, transfers', Icon: PieChart },
 ];
 
 export default function Dashboard() {
@@ -138,9 +140,11 @@ export default function Dashboard() {
         {/* Content */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6" style={{ background: 'var(--bg)' }}>
           <div className="max-w-7xl mx-auto">
-            {tab === 'CONSOLIDATED'
-              ? <ConsolidatedView month={month} />
-              : <AccountView currency={tab} month={month} />
+            {tab === 'PROFIT'
+              ? <ProfitView month={month} />
+              : tab === 'CONSOLIDATED'
+                ? <ConsolidatedView month={month} />
+                : <AccountView currency={tab} month={month} />
             }
           </div>
         </main>

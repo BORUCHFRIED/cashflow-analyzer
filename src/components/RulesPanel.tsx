@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { CategoryRule } from '@/types';
+import { CategoryRule, ENTITIES, ENTITY_LABELS } from '@/types';
 import { CategoryOption } from '@/hooks/useCategories';
 
 interface Props {
@@ -16,6 +16,10 @@ export default function RulesPanel({ accountId, month, onApplied, categoryOption
   const [minAmount, setMinAmount] = useState('');
   const [maxAmount, setMaxAmount] = useState('');
   const [category, setCategory] = useState('');
+  const [entity, setEntity] = useState('');
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkText, setBulkText] = useState('');
+  const [bulkResult, setBulkResult] = useState('');
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
   const [applyResult, setApplyResult] = useState<string | null>(null);
@@ -28,7 +32,7 @@ export default function RulesPanel({ accountId, month, onApplied, categoryOption
 
   async function addRule() {
     setFormError('');
-    if (!category) { setFormError('Select a category'); return; }
+    if (!category && !entity) { setFormError('Select a category or who it belongs to'); return; }
     if (!keyword.trim() && !minAmount && !maxAmount) {
       setFormError('Add at least a keyword or amount range');
       return;
@@ -43,12 +47,13 @@ export default function RulesPanel({ accountId, month, onApplied, categoryOption
           minAmount: minAmount !== '' ? Number(minAmount) : null,
           maxAmount: maxAmount !== '' ? Number(maxAmount) : null,
           category,
+          entity,
         }),
       });
       if (res.ok) {
         const rule = await res.json();
         setRules(prev => [...prev, rule]);
-        setKeyword(''); setMinAmount(''); setMaxAmount(''); setCategory('');
+        setKeyword(''); setMinAmount(''); setMaxAmount(''); setCategory(''); setEntity('');
       } else {
         const d = await res.json();
         setFormError(d.error ?? 'Error');
@@ -56,6 +61,21 @@ export default function RulesPanel({ accountId, month, onApplied, categoryOption
     } finally {
       setLoading(false);
     }
+  }
+
+  async function importRules() {
+    setBulkResult('');
+    const res = await fetch('/api/rules/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: bulkText }),
+    });
+    const data = await res.json();
+    if (!res.ok) { setBulkResult(data.error ?? 'Error importing rules'); return; }
+    setRules(data.rules);
+    setBulkText('');
+    const problems = data.errors?.length ? ` ${data.errors.length} lines had problems: ${data.errors.slice(0, 3).join('; ')}` : '';
+    setBulkResult(`Added ${data.added} rules, skipped ${data.skipped} that already existed.${problems}`);
   }
 
   async function deleteRule(id: string) {
@@ -75,8 +95,8 @@ export default function RulesPanel({ accountId, month, onApplied, categoryOption
       const data = await res.json();
       setApplyResult(
         data.matched > 0
-          ? `✅ ${data.matched} transactions classified by rules`
-          : 'No uncategorized transactions matched the rules'
+          ? `✅ ${data.matched} transactions updated by rules`
+          : 'No transactions needed changing'
       );
       if (data.matched > 0) onApplied();
     } finally {
@@ -120,6 +140,7 @@ export default function RulesPanel({ accountId, month, onApplied, categoryOption
           <div className="flex flex-col gap-3">
             <p className="text-xs font-medium text-gray-500">
               Define a rule: description contains keyword <strong>and/or</strong> amount in range → category
+              and/or who the line belongs to
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -137,6 +158,16 @@ export default function RulesPanel({ accountId, month, onApplied, categoryOption
               >
                 <option value="">Select category</option>
                 {categoryOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              <select
+                value={entity}
+                onChange={e => setEntity(e.target.value)}
+                className="border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 sm:col-span-2"
+              >
+                <option value="">Belongs to: leave as is</option>
+                {ENTITIES.filter(e => e !== 'business').map(e => (
+                  <option key={e} value={e}>Belongs to: {ENTITY_LABELS[e]}</option>
+                ))}
               </select>
               <div className="flex gap-2 items-center">
                 <span className="text-xs text-gray-500 whitespace-nowrap">Amount from:</span>
@@ -164,13 +195,45 @@ export default function RulesPanel({ accountId, month, onApplied, categoryOption
 
             {formError && <p className="text-xs text-rose-600">{formError}</p>}
 
+            <div className="flex gap-2 flex-wrap items-center">
             <button
               onClick={addRule}
-              disabled={!category || loading}
+              disabled={(!category && !entity) || loading}
               className="self-start px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-xl hover:bg-indigo-700 disabled:opacity-40 transition-colors"
             >
               + Add Rule
             </button>
+            <button
+              onClick={() => setBulkOpen(o => !o)}
+              className="px-4 py-2 bg-white border border-gray-200 text-gray-700 text-sm font-medium rounded-xl hover:bg-gray-50 transition-colors"
+            >
+              {bulkOpen ? 'Hide bulk add' : 'Add many rules at once'}
+            </button>
+            </div>
+
+            {bulkOpen && (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs text-gray-500">
+                  One rule per line: <span className="font-mono">keyword, category, belongs to</span>. Leave category
+                  or belongs-to empty if not needed. Belongs-to is one of: {ENTITIES.join(', ')}.
+                </p>
+                <textarea
+                  value={bulkText}
+                  onChange={e => setBulkText(e.target.value)}
+                  placeholder={'stripe, Sales Revenue,\nwise, , transfer\nlandlord name, Rent & Office,'}
+                  dir="auto"
+                  className="border border-gray-300 rounded-xl p-3 text-sm font-mono h-32 resize-y focus:outline-none focus:ring-2 focus:ring-indigo-300"
+                />
+                <button
+                  onClick={importRules}
+                  disabled={!bulkText.trim()}
+                  className="self-start px-4 py-2 bg-gray-700 text-white text-sm rounded-xl hover:bg-gray-800 disabled:opacity-40"
+                >
+                  Import rules
+                </button>
+                {bulkResult && <p className="text-xs text-gray-600">{bulkResult}</p>}
+              </div>
+            )}
           </div>
 
           {/* Rules list */}
@@ -186,7 +249,10 @@ export default function RulesPanel({ accountId, month, onApplied, categoryOption
                     </span>
                     <span className="text-gray-400 text-xs">→</span>
                     <span className="text-xs text-indigo-600">
-                      {categoryOptions.find(o => o.value === rule.category)?.label ?? rule.category}
+                      {[
+                        rule.category ? (categoryOptions.find(o => o.value === rule.category)?.label ?? rule.category) : '',
+                        rule.entity ? ENTITY_LABELS[rule.entity] ?? rule.entity : '',
+                      ].filter(Boolean).join(' · ')}
                     </span>
                     <button onClick={() => deleteRule(rule.id)}
                       className="text-gray-400 hover:text-rose-500 transition-colors text-sm leading-none" title="Delete rule">
@@ -202,7 +268,7 @@ export default function RulesPanel({ accountId, month, onApplied, categoryOption
 
           {/* Apply */}
           <div className="flex items-center justify-between flex-wrap gap-3 pt-1 border-t border-gray-100">
-            <p className="text-xs text-gray-500">Apply rules to uncategorized transactions this month</p>
+            <p className="text-xs text-gray-500">Apply rules to this month: fills empty categories and tags transfers, AMF and personal lines</p>
             <button
               onClick={applyRules}
               disabled={applying || rules.length === 0}

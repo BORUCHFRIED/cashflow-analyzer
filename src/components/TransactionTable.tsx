@@ -1,6 +1,6 @@
 'use client';
 import { useState, useMemo } from 'react';
-import { Transaction } from '@/types';
+import { Transaction, ENTITIES, ENTITY_LABELS, ENTITY_BADGE } from '@/types';
 import { formatDate, formatCurrency } from '@/lib/utils';
 import { CategoryOption } from '@/hooks/useCategories';
 
@@ -10,6 +10,8 @@ interface EditState {
   amount: string;
   category: string;
   notes: string;
+  entity: string;
+  plMonth: string;
 }
 
 type SortField = 'date' | 'amount' | 'category';
@@ -21,20 +23,27 @@ interface Props {
   onUpdate: (id: string, data: Partial<Transaction>) => void;
   onDelete: (id: string) => void;
   onDeleteMany: (ids: string[]) => void;
+  onBulkUpdate: (ids: string[], data: Partial<Transaction>) => void;
   onClassify: () => void;
   classifying: boolean;
 }
 
 export default function TransactionTable({
-  transactions, currency, categoryOptions, onUpdate, onDelete, onDeleteMany, onClassify, classifying,
+  transactions, currency, categoryOptions, onUpdate, onDelete, onDeleteMany, onBulkUpdate, onClassify, classifying,
 }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editState, setEditState] = useState<EditState>({ date: '', description: '', amount: '', category: '', notes: '' });
+  const [editState, setEditState] = useState<EditState>({ date: '', description: '', amount: '', category: '', notes: '', entity: 'business', plMonth: '' });
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [quickNoteId, setQuickNoteId] = useState<string | null>(null);
   const [quickNoteText, setQuickNoteText] = useState('');
   const [search, setSearch] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
+  const [filterEntity, setFilterEntity] = useState('');
+  const [filterSource, setFilterSource] = useState('');
+  const sources = useMemo(
+    () => Array.from(new Set(transactions.map(t => t.source).filter(Boolean))).sort(),
+    [transactions],
+  );
   const [sortField, setSortField] = useState<SortField>('date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
@@ -52,6 +61,10 @@ export default function TransactionTable({
         ? list.filter(t => !t.category)
         : list.filter(t => t.category === filterCategory);
     }
+    if (filterEntity) list = list.filter(t => (t.entity || 'business') === filterEntity);
+    if (filterSource) {
+      list = filterSource === '__none__' ? list.filter(t => !t.source) : list.filter(t => t.source === filterSource);
+    }
     list.sort((a, b) => {
       let cmp = 0;
       if (sortField === 'date') cmp = a.date.localeCompare(b.date);
@@ -60,7 +73,7 @@ export default function TransactionTable({
       return sortDir === 'asc' ? cmp : -cmp;
     });
     return list;
-  }, [transactions, search, filterCategory, sortField, sortDir]);
+  }, [transactions, search, filterCategory, filterEntity, filterSource, sortField, sortDir]);
 
   function toggleSort(field: SortField) {
     if (sortField === field) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
@@ -97,6 +110,8 @@ export default function TransactionTable({
       amount: String(t.amount),
       category: t.category,
       notes: t.notes ?? '',
+      entity: t.entity || 'business',
+      plMonth: t.plMonth ?? '',
     });
   }
 
@@ -109,6 +124,8 @@ export default function TransactionTable({
       amount,
       category: editState.category,
       notes: editState.notes,
+      entity: editState.entity,
+      plMonth: editState.plMonth,
     });
     setEditingId(null);
   }
@@ -145,6 +162,21 @@ export default function TransactionTable({
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {someSelected && (
+              <select
+                value=""
+                onChange={e => {
+                  if (!e.target.value) return;
+                  onBulkUpdate(Array.from(selected), { entity: e.target.value });
+                  setSelected(new Set());
+                }}
+                className="border border-indigo-200 text-indigo-700 rounded-lg px-2 py-1.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-300"
+                title="Set who the selected lines belong to"
+              >
+                <option value="">Mark selected as…</option>
+                {ENTITIES.map(e => <option key={e} value={e}>{ENTITY_LABELS[e]}</option>)}
+              </select>
+            )}
+            {someSelected && (
               <button onClick={handleDeleteSelected}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 text-white text-xs font-medium rounded-lg hover:bg-rose-700 transition-colors">
                 🗑️ Delete selected ({selected.size})
@@ -179,8 +211,27 @@ export default function TransactionTable({
             <option value="__none__">No category</option>
             {categoryOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
-          {(search || filterCategory) && (
-            <button onClick={() => { setSearch(''); setFilterCategory(''); }}
+          <select
+            value={filterEntity}
+            onChange={e => setFilterEntity(e.target.value)}
+            className="border border-gray-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-300"
+          >
+            <option value="">All entities</option>
+            {ENTITIES.map(e => <option key={e} value={e}>{ENTITY_LABELS[e]}</option>)}
+          </select>
+          {sources.length > 0 && (
+            <select
+              value={filterSource}
+              onChange={e => setFilterSource(e.target.value)}
+              className="border border-gray-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-300"
+            >
+              <option value="">All sources</option>
+              <option value="__none__">No source</option>
+              {sources.map(o => <option key={o} value={o}>{o}</option>)}
+            </select>
+          )}
+          {(search || filterCategory || filterEntity || filterSource) && (
+            <button onClick={() => { setSearch(''); setFilterCategory(''); setFilterEntity(''); setFilterSource(''); }}
               className="text-xs text-gray-400 hover:text-rose-500 px-2 transition-colors">
               ✕ Clear
             </button>
@@ -209,13 +260,14 @@ export default function TransactionTable({
                 onClick={() => toggleSort('category')}>
                 Category {sortIcon('category')}
               </th>
+              <th className="px-4 py-3 text-left">Belongs to</th>
               <th className="px-4 py-3 text-center w-28">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-50">
             {visible.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-5 py-8 text-center text-gray-400 text-xs">
+                <td colSpan={7} className="px-5 py-8 text-center text-gray-400 text-xs">
                   No transactions match your search
                 </td>
               </tr>
@@ -260,6 +312,19 @@ export default function TransactionTable({
                         </select>
                       </td>
                       <td className="px-4 py-2">
+                        <div className="flex flex-col gap-1">
+                          <select value={editState.entity}
+                            onChange={e => setEditState(s => ({ ...s, entity: e.target.value }))}
+                            className="border border-gray-300 rounded-md px-2 py-1 text-xs">
+                            {ENTITIES.map(e => <option key={e} value={e}>{ENTITY_LABELS[e]}</option>)}
+                          </select>
+                          <input type="month" value={editState.plMonth}
+                            onChange={e => setEditState(s => ({ ...s, plMonth: e.target.value }))}
+                            title="Applies to month, if different from the payment month"
+                            className="border border-gray-200 rounded-md px-2 py-1 text-xs text-gray-500" />
+                        </div>
+                      </td>
+                      <td className="px-4 py-2">
                         <div className="flex gap-1 justify-center">
                           <button onClick={() => saveEdit(t.id)}
                             className="px-2 py-1 bg-emerald-500 text-white text-xs rounded hover:bg-emerald-600">Save</button>
@@ -273,6 +338,11 @@ export default function TransactionTable({
                       <td className="px-4 py-2.5 text-gray-600 whitespace-nowrap">{formatDate(t.date)}</td>
                       <td className="px-4 py-2.5 text-gray-800 max-w-[260px]">
                         <span dir="auto" className="block truncate">{t.description}</span>
+                        {(t.source || t.plMonth) && (
+                          <span className="block text-xs text-gray-400 truncate mt-0.5">
+                            {t.source}{t.source && t.plMonth ? ' · ' : ''}{t.plMonth ? `counts in ${t.plMonth}` : ''}
+                          </span>
+                        )}
                         {t.notes && (
                           <span dir="auto" className="block text-xs text-amber-600 truncate mt-0.5">
                             📝 {t.notes}
@@ -288,6 +358,16 @@ export default function TransactionTable({
                         {t.category
                           ? <span className="inline-block bg-indigo-50 text-indigo-700 text-xs px-2 py-0.5 rounded-full">{categoryOptions.find(o => o.value === t.category)?.label ?? t.category}</span>
                           : <span className="inline-block bg-amber-50 text-amber-600 text-xs px-2 py-0.5 rounded-full">Uncategorized</span>}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <select
+                          value={t.entity || 'business'}
+                          onChange={e => onUpdate(t.id, { entity: e.target.value })}
+                          className={`text-xs px-2 py-0.5 rounded-full border-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-300 ${ENTITY_BADGE[t.entity || 'business'] ?? ''}`}
+                          title="Who this line belongs to. Only Minki's lines count in income and expenses."
+                        >
+                          {ENTITIES.map(e => <option key={e} value={e}>{ENTITY_LABELS[e]}</option>)}
+                        </select>
                       </td>
                       <td className="px-4 py-2.5">
                         <div className="flex gap-1 justify-center">
@@ -306,7 +386,7 @@ export default function TransactionTable({
 
                 {quickNoteId === t.id && (
                   <tr key={`note-${t.id}`} className="bg-amber-50">
-                    <td colSpan={6} className="px-5 py-2">
+                    <td colSpan={7} className="px-5 py-2">
                       <div className="flex items-center gap-2">
                         <span className="text-xs text-amber-700 font-medium whitespace-nowrap">📝 Note:</span>
                         <input

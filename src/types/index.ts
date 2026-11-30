@@ -8,6 +8,31 @@ export const CURRENCY_SYMBOLS: Record<Currency, string> = {
   USD: '$',
 };
 
+// Who a transaction belongs to. Only "business" counts in income, expenses and profit.
+export const ENTITIES = ['business', 'amf', 'personal', 'transfer'] as const;
+export type Entity = (typeof ENTITIES)[number];
+
+export const ENTITY_LABELS: Record<string, string> = {
+  business: "Minki's",
+  amf: 'AMF Estates',
+  personal: 'Personal',
+  transfer: 'Transfer',
+};
+
+export const ENTITY_BADGE: Record<string, string> = {
+  business: 'bg-emerald-50 text-emerald-700',
+  amf: 'bg-sky-50 text-sky-700',
+  personal: 'bg-purple-50 text-purple-700',
+  transfer: 'bg-gray-100 text-gray-600',
+};
+
+// Real-world sources, grouped by the currency account they are uploaded into.
+export const SOURCES: Record<Currency, string[]> = {
+  GBP: ['TSB', 'TSB Card', 'Stripe', 'Wise'],
+  ILS: ['Mizrahi', 'Isracard', 'Mercantile', 'Mercantile Visa', 'Cash', 'Wise'],
+  USD: ['Zelle', 'Stripe', 'Cash'],
+};
+
 export const CATEGORIES = [
   'Staff & Salaries',
   'Rent & Office',
@@ -48,6 +73,9 @@ export interface Transaction {
   category: string;
   notes: string;
   month: string;
+  source: string;
+  entity: string;
+  plMonth: string;
 }
 
 export interface CategoryRule {
@@ -56,6 +84,7 @@ export interface CategoryRule {
   minAmount: number | null;
   maxAmount: number | null;
   category: string;
+  entity: string;
 }
 
 export interface Account {

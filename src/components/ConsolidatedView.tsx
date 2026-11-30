@@ -127,6 +127,10 @@ export default function ConsolidatedView({ month }: Props) {
   return (
     <div className="flex flex-col gap-5">
       <h2 className="text-lg font-semibold text-gray-700">Consolidated View — All Currencies in ILS</h2>
+      <p className="text-xs text-gray-500 -mt-3">
+        Minki&apos;s lines only. Transfers between your own accounts, AMF and personal lines are left out;
+        see the Business Profit tab for those.
+      </p>
 
       {/* Exchange rates */}
       <div className="card p-5">
